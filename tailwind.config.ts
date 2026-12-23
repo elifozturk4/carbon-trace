@@ -9,20 +9,20 @@ const config: Config = {
   theme: {
     extend: {
       fontFamily: {
-        display: ["'Clash Display'", "sans-serif"],
+        display: ["'DM Sans'", "sans-serif"],
         body:    ["'DM Sans'", "sans-serif"],
         mono:    ["'DM Mono'", "monospace"],
       },
       colors: {
-        forest:  "#0a1a0f",
-        canopy:  "#0f2518",
-        moss:    "#163320",
-        lime:    "#7fff47",
-        "lime-dim": "#5dd630",
-        sage:    "#3a6b45",
-        mist:    "#c8e6c0",
-        fog:     "#8fb898",
-        paper:   "#f0f7ee",
+        forest:  "#FAF6EE",
+        canopy:  "#FFFFFF",
+        moss:    "#EFE8DA",
+        lime:    "#2F6B45",
+        "lime-dim": "#25573A",
+        sage:    "#5F6B61",
+        mist:    "#33443A",
+        fog:     "#5F6B61",
+        paper:   "#1F3D2B",
       },
       borderRadius: {
         xl2: "20px",

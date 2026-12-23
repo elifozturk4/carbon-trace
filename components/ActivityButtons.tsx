@@ -1,9 +1,9 @@
 "use client";
 
-import { useState, useRef } from "react";
-import { useApp, ACTIVITY_POINTS } from "@/lib/AppContext";
-import { submitActivityToChain, getTxExplorerUrl } from "@/lib/stellar";
-import { uploadImageToIPFS, getIPFSUrl, validateImageFile } from "@/lib/ipfs";
+import { useState, useRef, useEffect } from "react";
+import { useApp, ACTIVITY_POINTS, ACTIVITY_COLORS } from "@/lib/AppContext";
+import { submitActivityToChain } from "@/lib/stellar";
+import { getIPFSUrl, validateImageFile } from "@/lib/ipfs";
 import { ActivityType } from "@/types";
 
 // ---- İKONLAR ----
@@ -43,14 +43,11 @@ interface ActivityDef {
   type: ActivityType;
   label: string;
   question: string;
-  confirmText: string;
-  photoHint: string;       // "Bisikletinin yanında bir fotoğraf çek"
+  photoHint: string;
   desc: string;
   points: number;
-  emoji: string;
   icon: React.ReactNode;
-  accentColor: string;
-  bgColor: string;
+  color: string;
 }
 
 const ACTIVITIES: ActivityDef[] = [
@@ -58,53 +55,41 @@ const ACTIVITIES: ActivityDef[] = [
     type: "BIKE_TO_WORK",
     label: "İşe Bisikletle",
     question: "Bugün işe bisikletle gittin mi?",
-    confirmText: "Evet, kaydedeyim!",
-    photoHint: "📸 Bisikletinin veya park ettiğin yerin fotoğrafını çek",
+    photoHint: "Bisikletinin fotoğrafını çek (yolda ya da park halinde).",
     desc: "Sıfır emisyonlu işe gidiş",
     points: ACTIVITY_POINTS.BIKE_TO_WORK,
-    emoji: "🚲",
     icon: <BikeIcon />,
-    accentColor: "#7fff47",
-    bgColor: "rgba(127,255,71,0.06)",
+    color: ACTIVITY_COLORS.BIKE_TO_WORK,
   },
   {
     type: "RECYCLE",
     label: "Geri Dönüşüm",
     question: "Bugün geri dönüşüm yaptın mı?",
-    confirmText: "Evet, kaydedeyim!",
-    photoHint: "📸 Geri dönüşüm kutusuna atarken veya atık torbanın fotoğrafını çek",
+    photoHint: "Geri dönüşüm kutusuna atarken ya da ayrılmış atık torbanı çek.",
     desc: "Atık ayrıştırma yaptım",
     points: ACTIVITY_POINTS.RECYCLE,
-    emoji: "♻️",
     icon: <RecycleIcon />,
-    accentColor: "#47d4ff",
-    bgColor: "rgba(71,212,255,0.06)",
+    color: ACTIVITY_COLORS.RECYCLE,
   },
   {
     type: "PLANT_TREE",
     label: "Ağaç Diktim",
-    question: "Bugün ağaç diktın mı?",
-    confirmText: "Evet, kaydedeyim!",
-    photoHint: "📸 Diktiğin fidanın ya da ağacın fotoğrafını çek",
+    question: "Bugün ağaç diktin mi?",
+    photoHint: "Diktiğin fidanın ya da ağacın fotoğrafını çek.",
     desc: "Doğaya katkı sağladım",
     points: ACTIVITY_POINTS.PLANT_TREE,
-    emoji: "🌱",
     icon: <PlantIcon />,
-    accentColor: "#ffdd47",
-    bgColor: "rgba(255,221,71,0.06)",
+    color: ACTIVITY_COLORS.PLANT_TREE,
   },
   {
     type: "PUBLIC_TRANSPORT",
     label: "Toplu Taşıma",
     question: "Bugün toplu taşıma kullandın mı?",
-    confirmText: "Evet, kaydedeyim!",
-    photoHint: "📸 Otobüs/metro bileti ya da durakta çekilmiş fotoğrafın",
+    photoHint: "Biletinin ya da durakta, araçta çektiğin fotoğrafı yükle.",
     desc: "Otobüs/metro kullandım",
     points: ACTIVITY_POINTS.PUBLIC_TRANSPORT,
-    emoji: "🚌",
     icon: <BusIcon />,
-    accentColor: "#ff7f47",
-    bgColor: "rgba(255,127,71,0.06)",
+    color: ACTIVITY_COLORS.PUBLIC_TRANSPORT,
   },
 ];
 
@@ -112,25 +97,16 @@ const ACTIVITIES: ActivityDef[] = [
 type ModalState =
   | { step: "idle" }
   | { step: "confirm"; def: ActivityDef }
-  | { step: "loading"; def: ActivityDef; uploadingPhoto: boolean }
+  | { step: "loading"; def: ActivityDef; checkingPhoto: boolean }
+  | { step: "rejected"; def: ActivityDef; checked: boolean; reason: string }
   | { step: "success"; def: ActivityDef; txHash: string; ipfsHash?: string };
 
-// ---- FOTOĞRAF YÜKLEME ALANI ----
-function PhotoUploader({
-  accentColor,
-  photoHint,
-  onFileSelect,
-  selectedFile,
-  preview,
-}: {
-  accentColor: string;
-  photoHint: string;
+// ---- FOTOĞRAF ALANI ----
+function PhotoUploader({ onFileSelect, preview }: {
   onFileSelect: (f: File | null) => void;
-  selectedFile: File | null;
   preview: string | null;
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
-  const [dragOver, setDragOver] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const handleFile = (file: File) => {
@@ -142,401 +118,164 @@ function PhotoUploader({
 
   return (
     <div>
-      <p style={{ fontSize: 12, color: "var(--sage)", marginBottom: 8, fontFamily: "'DM Mono', monospace" }}>
-        {photoHint}
-      </p>
-
-      {/* Önizleme varsa göster */}
       {preview ? (
-        <div style={{ position: "relative", borderRadius: 12, overflow: "hidden", marginBottom: 4 }}>
+        <>
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={preview} alt="önizleme" style={{ width: "100%", height: 160, objectFit: "cover", display: "block" }} />
-          <button
-            onClick={() => onFileSelect(null)}
-            style={{
-              position: "absolute", top: 8, right: 8,
-              background: "rgba(10,26,15,0.8)", border: "none",
-              borderRadius: "50%", width: 28, height: 28,
-              cursor: "pointer", color: "white", fontSize: 14,
-              display: "flex", alignItems: "center", justifyContent: "center",
-            }}
-          >✕</button>
-        </div>
+          <img src={preview} alt="Seçilen fotoğraf" className="preview" />
+          <button type="button" className="link" onClick={() => onFileSelect(null)}>Fotoğrafı kaldır</button>
+        </>
       ) : (
-        // Sürükle-bırak / tıkla alanı
-        <div
+        <button
+          type="button"
+          className="dropzone"
           onClick={() => inputRef.current?.click()}
-          onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
-          onDragLeave={() => setDragOver(false)}
+          onDragOver={(e) => e.preventDefault()}
           onDrop={(e) => {
-            e.preventDefault(); setDragOver(false);
+            e.preventDefault();
             const file = e.dataTransfer.files[0];
             if (file) handleFile(file);
           }}
-          style={{
-            border: `2px dashed ${dragOver ? accentColor : "rgba(127,255,71,0.2)"}`,
-            borderRadius: 12, padding: "24px 16px",
-            textAlign: "center", cursor: "pointer",
-            background: dragOver ? "rgba(127,255,71,0.04)" : "transparent",
-            transition: "all 0.15s",
-            marginBottom: 4,
-          }}
         >
-          <div style={{ fontSize: 28, marginBottom: 8 }}>📷</div>
-          <p style={{ fontSize: 13, color: "var(--fog)", marginBottom: 4 }}>
-            Fotoğraf seç veya buraya sürükle
-          </p>
-          <p style={{ fontSize: 11, color: "var(--sage)" }}>JPG, PNG, WEBP — max 5MB</p>
-        </div>
+          <strong>Fotoğraf seç</strong>
+          <span className="small">ya da buraya sürükle · JPG, PNG, WEBP, en fazla 5 MB</span>
+        </button>
       )}
 
-      {error && (
-        <p style={{ fontSize: 12, color: "#ff8080", marginTop: 4 }}>⚠️ {error}</p>
-      )}
+      {error && <p role="alert" className="error">{error}</p>}
 
-      {/* Gizli file input */}
       <input
         ref={inputRef}
         type="file"
-        accept="image/*"
-        style={{ display: "none" }}
+        accept="image/jpeg,image/png,image/webp"
+        hidden
         onChange={(e) => {
           const file = e.target.files?.[0];
           if (file) handleFile(file);
           e.target.value = ""; // aynı dosyayı tekrar seçebilmek için
         }}
       />
-
-      {/* Fotoğraf isteğe bağlı notu */}
-      <p style={{ fontSize: 11, color: "var(--sage)", fontFamily: "'DM Mono', monospace", marginTop: 6, textAlign: "center" }}>
-        Fotoğraf isteğe bağlı — ama IPFS&apos;e kaydedilir 🌐
-      </p>
     </div>
   );
 }
 
-// ---- ONAY MODALI ----
-function ConfirmModal({
-  modal,
-  onConfirm,
-  onClose,
-}: {
-  modal: ModalState;
-  onConfirm: (file: File | null) => void;
+// ---- ONAY PENCERESİ ----
+// <dialog>: odak hapsi ve Esc tarayıcıdan gelir.
+function ConfirmModal({ modal, onConfirm, onRetry, onClose }: {
+  modal: Exclude<ModalState, { step: "idle" }>;
+  onConfirm: (file: File) => void;
+  onRetry: (def: ActivityDef) => void;
   onClose: () => void;
 }) {
+  const ref = useRef<HTMLDialogElement>(null);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
+  const { def, step } = modal;
+
+  useEffect(() => {
+    const dialog = ref.current;
+    dialog?.showModal();
+    return () => dialog?.close();
+  }, []);
 
   const handleFileSelect = (f: File | null) => {
     setSelectedFile(f);
-    if (f) {
-      const url = URL.createObjectURL(f);
-      setPreview(url);
-    } else {
-      setPreview(null);
-    }
+    setPreview(f ? URL.createObjectURL(f) : null);
   };
 
-  if (modal.step === "idle") return null;
-  const def = (modal as { def: ActivityDef }).def;
-
   return (
-    <div
-      onClick={modal.step === "confirm" ? onClose : undefined}
-      style={{
-        position: "fixed", inset: 0, zIndex: 1000,
-        background: "rgba(10,26,15,0.88)",
-        backdropFilter: "blur(6px)",
-        display: "flex", alignItems: "center", justifyContent: "center",
-        padding: 24,
-        animation: "fadeIn 0.15s ease",
-        overflowY: "auto",
-      }}
+    <dialog
+      ref={ref}
+      className="dialog"
+      aria-labelledby="dialog-title"
+      onCancel={(e) => { e.preventDefault(); if (step !== "loading") onClose(); }}
+      // Tarayıcı ikinci Esc'te zorla kapatabilir; kontrol sürerken geri aç.
+      onClose={() => { if (step === "loading" && !ref.current?.open) ref.current?.showModal(); }}
+      onClick={(e) => { if (step === "confirm" && e.target === e.currentTarget) onClose(); }}
     >
-      <div
-        onClick={(e) => e.stopPropagation()}
-        style={{
-          background: "var(--canopy)",
-          border: `1px solid ${def.accentColor}44`,
-          borderRadius: 24, padding: 32,
-          maxWidth: 440, width: "100%",
-          animation: "slideUp 0.2s ease",
-        }}
-      >
-
-        {/* ADIM 1: Onay + fotoğraf yükleme */}
+      <div className="dialog-body">
         {modal.step === "confirm" && (
           <>
-            {/* Başlık */}
-            <div style={{ display: "flex", alignItems: "center", gap: 14, marginBottom: 20 }}>
-              <div style={{
-                width: 52, height: 52, borderRadius: 14,
-                background: def.bgColor, border: `1px solid ${def.accentColor}44`,
-                display: "flex", alignItems: "center", justifyContent: "center",
-                color: def.accentColor, flexShrink: 0,
-              }}>
-                {def.icon}
-              </div>
-              <div>
-                <h2 style={{
-                  fontFamily: "'Clash Display', sans-serif",
-                  fontWeight: 700, fontSize: 18, color: "var(--paper)", marginBottom: 2,
-                }}>
-                  {def.question}
-                </h2>
-                <p style={{ fontSize: 13, color: "var(--fog)" }}>
-                  <strong style={{ color: def.accentColor }}>+{def.points} YP</strong> kazanacaksın
-                </p>
-              </div>
-            </div>
-
-            {/* Fotoğraf yükleme alanı */}
-            <div style={{
-              padding: 16, borderRadius: 14,
-              background: "rgba(127,255,71,0.03)",
-              border: "1px solid rgba(127,255,71,0.08)",
-              marginBottom: 20,
-            }}>
-              <PhotoUploader
-                accentColor={def.accentColor}
-                photoHint={def.photoHint}
-                onFileSelect={handleFileSelect}
-                selectedFile={selectedFile}
-                preview={preview}
-              />
-            </div>
-
-            {/* Onur notu */}
-            <p style={{
-              fontSize: 12, color: "var(--sage)",
-              textAlign: "center", marginBottom: 20,
-              fontFamily: "'DM Mono', monospace",
-            }}>
-              🤝 Onur sistemi — dürüstlüğüne güveniyoruz
-            </p>
-
-            {/* Butonlar */}
-            <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-              <button
-                onClick={() => onConfirm(selectedFile)}
-                style={{
-                  padding: "15px", borderRadius: 12, border: "none", cursor: "pointer",
-                  background: def.accentColor, color: "var(--forest)",
-                  fontFamily: "'Clash Display', sans-serif",
-                  fontWeight: 700, fontSize: 15,
-                }}
-              >
-                {def.confirmText} {def.emoji}
-              </button>
-              <button
-                onClick={onClose}
-                style={{
-                  padding: "12px", borderRadius: 12,
-                  border: "1px solid rgba(127,255,71,0.15)",
-                  cursor: "pointer", background: "transparent",
-                  color: "var(--fog)", fontSize: 13,
-                }}
-              >
-                Hayır, vazgeçtim
+            <h2 id="dialog-title" className="panel-title">{def.question}</h2>
+            <p className="small">{def.photoHint} Onaylanırsa +{def.points} YP.</p>
+            <PhotoUploader onFileSelect={handleFileSelect} preview={preview} />
+            <p className="small">Fotoğraf, kontrol için Google Gemini yapay zekâ servisine gönderilir. Yüz, plaka veya kimlik görünmesin.</p>
+            <div className="dialog-actions">
+              <button type="button" className="btn-outline" onClick={onClose}>Vazgeç</button>
+              <button type="button" className="btn-lime" disabled={!selectedFile} onClick={() => selectedFile && onConfirm(selectedFile)}>
+                Kontrole gönder
               </button>
             </div>
           </>
         )}
 
-        {/* ADIM 2: Yükleniyor */}
         {modal.step === "loading" && (
-          <div style={{ textAlign: "center", padding: "20px 0" }}>
-            <div style={{
-              width: 64, height: 64,
-              border: `3px solid ${def.accentColor}33`,
-              borderTopColor: def.accentColor,
-              borderRadius: "50%",
-              animation: "spin 0.8s linear infinite",
-              margin: "0 auto 24px",
-            }} />
-            <h2 style={{
-              fontFamily: "'Clash Display', sans-serif",
-              fontWeight: 700, fontSize: 20, color: "var(--paper)", marginBottom: 8,
-            }}>
-              {modal.uploadingPhoto ? "Fotoğraf IPFS'e yükleniyor..." : "Zincire yazılıyor..."}
+          <div aria-live="polite">
+            <h2 id="dialog-title" className="panel-title">
+              {modal.checkingPhoto ? "Fotoğraf kontrol ediliyor..." : "Kaydediliyor..."}
             </h2>
-            <p style={{ fontSize: 13, color: "var(--fog)" }}>
-              {modal.uploadingPhoto
-                ? "Fotoğrafın merkeziyetsiz ağa kaydediliyor 🌐"
-                : "Stellar ağına gönderiliyor, lütfen bekle"}
-            </p>
+            <p className="small">Bu birkaç saniye sürebilir.</p>
           </div>
         )}
 
-        {/* ADIM 3: Başarı */}
-        {modal.step === "success" && (
-          <div style={{ textAlign: "center" }}>
-            {/* Büyük tik */}
-            <div style={{
-              width: 80, height: 80, borderRadius: "50%",
-              background: "rgba(127,255,71,0.12)",
-              border: "2px solid rgba(127,255,71,0.4)",
-              display: "flex", alignItems: "center", justifyContent: "center",
-              margin: "0 auto 20px",
-              animation: "popIn 0.3s ease",
-            }}>
-              <svg width="36" height="36" viewBox="0 0 24 24" fill="none"
-                stroke="var(--lime)" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M20 6L9 17l-5-5"/>
-              </svg>
-            </div>
-
-            <h2 style={{
-              fontFamily: "'Clash Display', sans-serif",
-              fontWeight: 700, fontSize: 22, color: "var(--paper)", marginBottom: 6,
-            }}>
-              Kaydedildi! {def.emoji}
+        {modal.step === "rejected" && (
+          <>
+            <h2 id="dialog-title" className="panel-title">
+              {modal.checked ? "Fotoğraf kabul edilmedi" : "Fotoğraf kontrol edilemedi"}
             </h2>
-            <p style={{ fontSize: 14, color: "var(--fog)", marginBottom: 20 }}>
-              <strong style={{ color: def.accentColor, fontSize: 20 }}>+{def.points}</strong> Yeşil Puan kazandın 🎉
-            </p>
-
-            {/* Kayıt detayları */}
-            <div style={{
-              padding: 14, borderRadius: 12,
-              background: "rgba(127,255,71,0.05)",
-              border: "1px solid rgba(127,255,71,0.12)",
-              marginBottom: 20, textAlign: "left",
-              display: "flex", flexDirection: "column", gap: 10,
-            }}>
-              {/* TX hash */}
-              <div>
-                <p style={{ fontSize: 11, color: "var(--sage)", fontFamily: "'DM Mono', monospace", marginBottom: 3 }}>
-                  STELLAR TX
-                </p>
-                <p style={{ fontSize: 12, color: "var(--lime)", fontFamily: "'DM Mono', monospace", wordBreak: "break-all" }}>
-                  {modal.txHash}
-                </p>
-              </div>
-
-              {/* IPFS hash varsa göster */}
-              {modal.ipfsHash && (
-                <div>
-                  <p style={{ fontSize: 11, color: "var(--sage)", fontFamily: "'DM Mono', monospace", marginBottom: 3 }}>
-                    IPFS FOTOĞRAF
-                  </p>
-                  <a
-                    href={getIPFSUrl(modal.ipfsHash)}
-                    target="_blank" rel="noopener noreferrer"
-                    style={{ fontSize: 12, color: "#47d4ff", fontFamily: "'DM Mono', monospace", wordBreak: "break-all" }}
-                  >
-                    {modal.ipfsHash.slice(0, 20)}... ↗
-                  </a>
-                </div>
-              )}
+            <p role="alert" className="error">{modal.reason}</p>
+            <p className="small">Puan verilmedi. {def.photoHint}</p>
+            <div className="dialog-actions">
+              <button type="button" className="btn-outline" onClick={onClose}>Kapat</button>
+              <button type="button" className="btn-lime" onClick={() => onRetry(def)}>Tekrar dene</button>
             </div>
+          </>
+        )}
 
-            <button
-              onClick={onClose}
-              style={{
-                width: "100%", padding: "14px", borderRadius: 12,
-                border: "none", cursor: "pointer",
-                background: "var(--lime)", color: "var(--forest)",
-                fontFamily: "'Clash Display', sans-serif",
-                fontWeight: 700, fontSize: 15,
-              }}
-            >
-              Harika, devam et! 🌍
-            </button>
-          </div>
+        {modal.step === "success" && (
+          <>
+            <h2 id="dialog-title" className="panel-title">+{def.points} Yeşil Puan eklendi</h2>
+            <p className="small">{def.label} kaydedildi. Bu bir test kaydı; henüz Stellar zincirine yazılmıyor.</p>
+            {modal.ipfsHash && (
+              <p className="small">
+                Fotoğraf IPFS&apos;te:{" "}
+                <a href={getIPFSUrl(modal.ipfsHash)} target="_blank" rel="noopener noreferrer" className="mono">
+                  {modal.ipfsHash.slice(0, 20)}... ↗
+                </a>
+              </p>
+            )}
+            <div className="dialog-actions">
+              <button type="button" className="btn-lime" onClick={onClose}>Tamam</button>
+            </div>
+          </>
         )}
       </div>
-
-      <style>{`
-        @keyframes fadeIn  { from { opacity: 0 } to { opacity: 1 } }
-        @keyframes slideUp { from { opacity: 0; transform: translateY(20px) } to { opacity: 1; transform: translateY(0) } }
-        @keyframes popIn   { from { transform: scale(0.5) } to { transform: scale(1) } }
-        @keyframes spin    { to { transform: rotate(360deg) } }
-      `}</style>
-    </div>
+    </dialog>
   );
 }
 
-// ---- KART BİLEŞENİ ----
+// ---- AKTİVİTE KARTI ----
 function ActivityCard({ def, disabled, count, onOpen }: {
   def: ActivityDef; disabled: boolean; count: number;
   onOpen: (def: ActivityDef) => void;
 }) {
   return (
-    <div style={{
-      background: "var(--canopy)", border: "1px solid rgba(127,255,71,0.12)",
-      borderRadius: 20, padding: 24,
-      display: "flex", flexDirection: "column", gap: 18,
-    }}>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start" }}>
-        <div style={{
-          width: 56, height: 56, borderRadius: 14,
-          background: def.bgColor, border: `1px solid ${def.accentColor}33`,
-          display: "flex", alignItems: "center", justifyContent: "center",
-          color: def.accentColor,
-        }}>
-          {def.icon}
+    <li className="activity" style={{ "--accent": def.color } as React.CSSProperties}>
+      <div className="activity-top">
+        <span className="activity-icon" aria-hidden="true">{def.icon}</span>
+        <div>
+          <h3 className="activity-title">{def.label}</h3>
+          <p className="small">{def.desc}</p>
         </div>
-        {count > 0 && (
-          <div style={{
-            background: def.bgColor, border: `1px solid ${def.accentColor}44`,
-            borderRadius: 20, padding: "4px 10px",
-            fontSize: 12, color: def.accentColor, fontFamily: "'DM Mono', monospace",
-            display: "flex", alignItems: "center", gap: 5,
-          }}>
-            <span style={{ width: 5, height: 5, borderRadius: "50%", background: def.accentColor, display: "inline-block" }} />
-            {count}× bugün
-          </div>
-        )}
       </div>
-
-      <div>
-        <h3 style={{ fontFamily: "'Clash Display', sans-serif", fontWeight: 700, fontSize: 18, color: "var(--paper)", marginBottom: 4 }}>
-          {def.label}
-        </h3>
-        <p style={{ fontSize: 13, color: "var(--fog)", lineHeight: 1.5 }}>{def.desc}</p>
+      <div className="activity-bottom">
+        <p className="activity-points">
+          +{def.points} <span>Yeşil Puan{count > 0 && ` · bugün ${count} kez`}</span>
+        </p>
+        <button className="btn-lime activity-button" disabled={disabled} onClick={() => onOpen(def)} aria-label={`${def.label} kaydet`}>
+          Kaydet
+        </button>
       </div>
-
-      <div style={{ display: "flex", alignItems: "baseline", gap: 6 }}>
-        <span style={{ fontFamily: "'Clash Display', sans-serif", fontWeight: 700, fontSize: 34, color: def.accentColor, lineHeight: 1 }}>
-          +{def.points}
-        </span>
-        <span style={{ fontSize: 12, color: "var(--fog)", fontFamily: "'DM Mono', monospace" }}>YEŞİL PUAN</span>
-      </div>
-
-      <button
-        onClick={() => !disabled && onOpen(def)}
-        disabled={disabled}
-        style={{
-          width: "100%", padding: "15px", borderRadius: 12, border: "none",
-          cursor: disabled ? "not-allowed" : "pointer",
-          background: disabled ? "rgba(127,255,71,0.06)" : def.accentColor,
-          color: disabled ? "var(--sage)" : "var(--forest)",
-          fontFamily: "'Clash Display', sans-serif", fontWeight: 700, fontSize: 15,
-          display: "flex", alignItems: "center", justifyContent: "center", gap: 8,
-          transition: "opacity 0.15s",
-        }}
-        onMouseEnter={e => !disabled && (e.currentTarget.style.opacity = "0.88")}
-        onMouseLeave={e => (e.currentTarget.style.opacity = "1")}
-      >
-        {disabled ? (
-          <>
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--sage)" strokeWidth="2" strokeLinecap="round">
-              <rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0110 0v4"/>
-            </svg>
-            Cüzdanını Bağla
-          </>
-        ) : (
-          <>
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--forest)" strokeWidth="2.5" strokeLinecap="round">
-              <path d="M12 5v14M5 12l7 7 7-7"/>
-            </svg>
-            Kaydet & {def.points} YP Kazan
-          </>
-        )}
-      </button>
-    </div>
+    </li>
   );
 }
 
@@ -546,31 +285,37 @@ export default function ActivityButtons() {
   const disabled = state.walletStatus !== "CONNECTED";
   const [modal, setModal] = useState<ModalState>({ step: "idle" });
 
-  const countOf = (type: ActivityType) =>
-    state.activities.filter((a) => a.type === type).length;
+  const countToday = (type: ActivityType) =>
+    state.activities.filter((a) => a.type === type && new Date(a.timestamp).toDateString() === new Date().toDateString()).length;
 
   const handleOpen = (def: ActivityDef) =>
     setModal({ step: "confirm", def });
 
-  const handleConfirm = async (photoFile: File | null) => {
+  const handleConfirm = async (photoFile: File) => {
     if (modal.step !== "confirm") return;
     const def = modal.def;
     let ipfsHash: string | undefined;
 
-    // ---- ADIM 1: Fotoğraf varsa IPFS'e yükle ----
-    if (photoFile) {
-      setModal({ step: "loading", def, uploadingPhoto: true });
-      try {
-        ipfsHash = await uploadImageToIPFS(photoFile);
-      } catch (err) {
-        // Pinata yapılandırılmamışsa veya hata varsa fotoğrafsız devam et
-        console.warn("IPFS yükleme başarısız, fotoğrafsız devam ediliyor:", err);
-        ipfsHash = undefined;
+    // ---- ADIM 1: Fotoğrafı sunucuda kontrol ettir (uygunsa IPFS'e yüklenir) ----
+    setModal({ step: "loading", def, checkingPhoto: true });
+    try {
+      const form = new FormData();
+      form.append("photo", photoFile);
+      form.append("activity", def.type);
+      const res = await fetch("/api/verify-photo", { method: "POST", body: form });
+      const data = await res.json();
+      if (!res.ok || !data.accepted) {
+        setModal({ step: "rejected", def, checked: res.ok, reason: data.reason ?? data.error });
+        return;
       }
+      ipfsHash = data.ipfsHash;
+    } catch {
+      setModal({ step: "rejected", def, checked: false, reason: "Sunucuya ulaşılamadı, tekrar dene." });
+      return;
     }
 
     // ---- ADIM 2: Blockchain'e kaydet ----
-    setModal({ step: "loading", def, uploadingPhoto: false });
+    setModal({ step: "loading", def, checkingPhoto: false });
     try {
       const { txHash } = await submitActivityToChain(def.type, state.walletAddress!);
 
@@ -594,34 +339,32 @@ export default function ActivityButtons() {
 
   return (
     <section>
-      <div style={{ marginBottom: 20 }}>
-        <h2 style={{ fontFamily: "'Clash Display', sans-serif", fontWeight: 700, fontSize: 22, color: "var(--paper)", marginBottom: 4 }}>
-          Aktivite Kaydet
-        </h2>
-        <p style={{ fontSize: 13, color: "var(--fog)" }}>
-          {disabled
-            ? "Kaydetmek için önce sağ üstten cüzdanını bağla →"
-            : "Bir aktivite seç, isterisen fotoğraf ekle, onay ver."}
-        </p>
+      <div className="section-head">
+        <h2 className="panel-title">Aktiviteler</h2>
+        {disabled && <p className="small">Kaydetmek için cüzdanını bağla.</p>}
       </div>
 
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16 }}>
+      <ul className="activity-grid">
         {ACTIVITIES.map((def) => (
           <ActivityCard
             key={def.type}
             def={def}
             disabled={disabled}
-            count={countOf(def.type)}
+            count={countToday(def.type)}
             onOpen={handleOpen}
           />
         ))}
-      </div>
+      </ul>
 
-      <ConfirmModal
-        modal={modal}
-        onConfirm={handleConfirm}
-        onClose={() => setModal({ step: "idle" })}
-      />
+      {/* Kapanınca kaldırılır: önceki fotoğraf sonraki aktiviteye taşınmasın */}
+      {modal.step !== "idle" && (
+        <ConfirmModal
+          modal={modal}
+          onConfirm={handleConfirm}
+          onRetry={handleOpen}
+          onClose={() => setModal({ step: "idle" })}
+        />
+      )}
     </section>
   );
 }

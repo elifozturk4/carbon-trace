@@ -4,10 +4,10 @@
 // Kayıt: https://app.pinata.cloud → API Keys → New Key
 // ================================================================
 
-// Pinata API'ye istek at — fotoğrafı IPFS'e yükle
+// Sadece sunucuda çağrılır (app/api/verify-photo) — anahtarlar tarayıcıya gitmez
 export async function uploadImageToIPFS(file: File): Promise<string> {
-  const apiKey = process.env.NEXT_PUBLIC_PINATA_API_KEY;
-  const apiSecret = process.env.NEXT_PUBLIC_PINATA_API_SECRET;
+  const apiKey = process.env.PINATA_API_KEY;
+  const apiSecret = process.env.PINATA_API_SECRET;
 
   if (!apiKey || !apiSecret) {
     throw new Error("PINATA_NOT_CONFIGURED");
@@ -52,10 +52,10 @@ export function getIPFSUrl(hash: string): string {
 // Dosya boyutu kontrolü — max 5MB
 export function validateImageFile(file: File): string | null {
   const MAX_SIZE = 5 * 1024 * 1024; // 5MB
-  const ALLOWED = ["image/jpeg", "image/png", "image/webp", "image/gif"];
+  const ALLOWED = ["image/jpeg", "image/png", "image/webp"];
 
   if (!ALLOWED.includes(file.type)) {
-    return "Sadece JPG, PNG, WEBP veya GIF yükleyebilirsin.";
+    return "Sadece JPG, PNG veya WEBP yükleyebilirsin.";
   }
   if (file.size > MAX_SIZE) {
     return "Dosya 5MB'dan küçük olmalı.";

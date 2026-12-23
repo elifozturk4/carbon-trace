@@ -11,10 +11,17 @@ export const ACTIVITY_POINTS: Record<ActivityType, number> = {
 };
 
 export const ACTIVITY_LABELS: Record<ActivityType, string> = {
-  BIKE_TO_WORK: "İşe Bisikletle Git",
+  BIKE_TO_WORK: "İşe Bisikletle",
   RECYCLE: "Geri Dönüşüm",
-  PLANT_TREE: "Ağaç Dik",
+  PLANT_TREE: "Ağaç Diktim",
   PUBLIC_TRANSPORT: "Toplu Taşıma",
+};
+
+export const ACTIVITY_COLORS: Record<ActivityType, string> = {
+  BIKE_TO_WORK: "#2F6B45",
+  RECYCLE: "#1F6F8B",
+  PLANT_TREE: "#8A6100",
+  PUBLIC_TRANSPORT: "#A84B28",
 };
 
 interface AppState {
