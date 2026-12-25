@@ -11,12 +11,14 @@ Carbon Trace, günlük hayatında çevre dostu davranışlar sergileyen kullanı
 Uygulama şu şekilde çalışır:
 
 1. Kullanıcı Stellar cüzdanını bağlar
-2. "İşe Bisikletle Gittim" veya "Geri Dönüşüm Yaptım" gibi butonlara basar
-3. İsterse bir kanıt fotoğraf ekler
-4. Bu aktivite **Stellar blok zincirine** kaydedilir
-5. Kullanıcı **Yeşil Puan** kazanır ve istatistiklerini takip edebilir
+2. Bir aktivite kartında "Kaydet"e basar
+3. Kanıt fotoğrafı ekler (zorunlu)
+4. Yapay zekâ (Google Gemini) fotoğrafın aktiviteye uyup uymadığını kontrol eder
+5. Uygunsa kullanıcı **Yeşil Puan** kazanır; uygun değilse nedeni gösterilir ve puan verilmez
 
-Kayıtlar blok zincirinde tutulduğu için sonradan değiştirilemez. Kim ne zaman ne yaptı, herkes görebilir, kimse değiştiremez.
+6. Kullanıcı işlemi cüzdanında onaylar; kayıt Stellar Testnet'teki kontrata yazılır
+
+> **Şu anki durum:** Kayıtlar Testnet'e yazılıyor. Ekrandaki puan özeti hâlâ tarayıcıda tutulan kayıtlardan hesaplanıyor, sıralama tablosu örnek veridir.
 
 ---
 
@@ -48,9 +50,9 @@ Uygulamaya özgü bir puan sistemidir. Her aktivitenin belirli bir YP değeri va
 
 | Aktivite | Yeşil Puan |
 |---|---|
-| İşe Bisikletle Git | +50 YP |
+| İşe Bisikletle | +50 YP |
 | Geri Dönüşüm | +30 YP |
-| Ağaç Dik | +100 YP |
+| Ağaç Diktim | +100 YP |
 | Toplu Taşıma | +25 YP |
 
 ---
@@ -59,28 +61,25 @@ Uygulamaya özgü bir puan sistemidir. Her aktivitenin belirli bir YP değeri va
 
 ```
 carbon-trace/
-│
-├── app/                        ← Next.js sayfa dosyaları
-│   ├── layout.tsx              ← Tüm sayfaları saran dış çerçeve (header dahil)
-│   ├── page.tsx                ← Ana sayfa (hero, istatistikler, grid düzeni)
-│   └── globals.css             ← Tasarım sistemi (renkler, fontlar, animasyonlar)
-│
-├── components/                 ← Tekrar kullanılabilir UI bileşenleri
-│   ├── WalletConnect.tsx       ← Üst bar: cüzdan bağla/kes butonu
-│   ├── ActivityButtons.tsx     ← Bisiklet ve Geri Dönüşüm aktivite kartları
-│   ├── GreenStats.tsx          ← Kullanıcının puan ve istatistik paneli
-│   └── ActionLog.tsx           ← Yapılan aktivitelerin geçmiş listesi
-│
-├── lib/                        ← Uygulama mantığı
-│   ├── AppContext.tsx          ← Global state yönetimi (cüzdan durumu, aktiviteler)
-│   └── stellar.ts              ← Stellar/Freighter bağlantı katmanı (Aşama 2 hazırlığı)
-│
-├── types/                      ← TypeScript tip tanımları
-│   └── index.ts                ← ActivityType, UserStats, WalletStatus vb.
-│
-├── next.config.mjs             ← Next.js yapılandırması
-├── tailwind.config.ts          ← Tailwind CSS özel renk ve font tanımları
-└── tsconfig.json               ← TypeScript yapılandırması (strict mode)
+├── app/
+│   ├── api/verify-photo/route.ts  ← Fotoğrafı Gemini'ye soran sunucu kodu
+│   ├── leaderboard/page.tsx       ← Sıralama sayfası
+│   ├── layout.tsx                 ← Tüm sayfaları saran çerçeve
+│   ├── page.tsx                   ← Ana sayfa
+│   └── globals.css                ← Tasarım sistemi
+├── components/
+│   ├── WalletConnect.tsx          ← Üst menü ve cüzdan bağlantısı
+│   ├── ActivityButtons.tsx        ← Aktivite kartları ve fotoğraf penceresi
+│   ├── GreenStats.tsx             ← Puan özeti
+│   └── ActionLog.tsx              ← Aktivite geçmişi
+├── lib/
+│   ├── AppContext.tsx             ← Ortak durum (cüzdan, aktiviteler)
+│   ├── photoCheck.ts              ← Fotoğraf kabul kuralları
+│   ├── photoCheck.test.mjs        ← Kural testi
+│   ├── chain.ts                   ← Zincir işlemini hazırlayan sunucu kodu
+│   ├── ipfs.ts                    ← İsteğe bağlı Pinata (IPFS) yüklemesi
+│   └── stellar.ts                 ← Freighter bağlantısı
+└── types/index.ts                 ← TypeScript tipleri
 ```
 
 ---
@@ -93,8 +92,9 @@ carbon-trace/
 | **TypeScript** | JavaScript'in tip güvenli versiyonu. Hataları geliştirme aşamasında yakalar. Strict mode açık. |
 | **Tailwind CSS** | Utility-first CSS framework. Sınıf isimleriyle hızlı stil yazılmasını sağlar. |
 | **React Context API** | Global state yönetimi. Cüzdan durumu ve aktivite listesi tüm bileşenler tarafından paylaşılır. `useReducer` ile yönetilir. |
-| **@stellar/stellar-sdk** | Stellar blok zinciriyle iletişim için resmi JavaScript kütüphanesi. Şu an kurulu ama henüz aktif kullanılmıyor (Aşama 2'ye hazırlık). |
-| **Clash Display + DM Sans + DM Mono** | Google Fonts'tan üç farklı font ailesi. Başlıklar, metin ve kod değerleri için ayrı ayrı kullanılır. |
+| **@stellar/stellar-sdk** | Stellar blok zinciriyle iletişim için resmi JavaScript kütüphanesi. Kurulu ama henüz aktif kullanılmıyor. |
+| **DM Sans + DM Mono** | Google Fonts. DM Sans başlık ve metin, DM Mono cüzdan adresi ve işlem numarası için. |
+| **Google Gemini API** | Kanıt fotoğrafını sunucu tarafında kontrol eder. |
 
 ---
 
@@ -111,93 +111,44 @@ carbon-trace/
 # 1. Bağımlılıkları yükle
 npm install
 
-# 2. Geliştirme sunucusunu başlat
+# 2. .env.local.example dosyasını .env.local adıyla kopyala ve anahtarları yaz
+
+# 3. Geliştirme sunucusunu başlat
 npm run dev
 
-# 3. Tarayıcıda aç
+# 4. Freighter yüklü tarayıcıda aç (ağ: Testnet)
 # http://localhost:3000
+
+# Kural testi
+node lib/photoCheck.test.mjs
 ```
 
-## 📋 Bileşenler Detaylı Açıklaması
+### Anahtarlar
 
-### `WalletConnect.tsx` — Üst Bar
-
-Sayfanın en üstündeki navigasyon çubuğudur. İki durumu vardır:
-
-- **Bağlı değil:** "Cüzdanı Bağla" butonu görünür. Tıklandığında Freighter cüzdana bağlanma isteği gönderir.
-- **Bağlı:** Cüzdan adresi kısaltılmış halde (`GCEZ...G4YG` formatında) gösterilir. "Bağlantıyı Kes" butonu çıkar.
-
-> Şu an gerçek Freighter bağlantısı yoktur, mock (sahte) bir adres kullanılır. Aşama 2'de gerçek bağlantı kurulacak.
-
-### `ActivityButtons.tsx` — Aktivite Kartları
-
-Yan yana iki büyük kart içerir:
-
-- **İşe Bisikletle Git** → +50 YP
-- **Geri Dönüşüm** → +30 YP
-
-Cüzdan **bağlı değilse** kartlar devre dışıdır (`disabled`) ve üzerlerine tıklanamaz. Cüzdan bağlandığında aktif hale gelir ve her tıklamada `logActivity()` fonksiyonu çağrılarak aktivite kaydedilir.
-
-### `GreenStats.tsx` — İstatistik Paneli
-
-Kullanıcının kişisel istatistiklerini gösterir:
-
-- Toplam Yeşil Puan (büyük sayı olarak)
-- Her aktivite türü için ayrı ayrı kaç kez yapıldığı ve kaç YP kazanıldığı
-
-Cüzdan bağlı değilken veriler `—` olarak gösterilir.
-
-### `Fotoğraf Yükleme` - (İsteğe Bağlı)
-
-[Pinata](https://app.pinata.cloud) üzerinden ücretsiz hesap aç, API key al. Proje klasöründe `.env.local` dosyası oluştur:
 ```env
-NEXT_PUBLIC_PINATA_API_KEY=senin_api_key
-NEXT_PUBLIC_PINATA_API_SECRET=senin_api_secret
+GEMINI_API_KEY=senin_anahtarin     # zorunlu: https://aistudio.google.com/apikey
+STELLAR_ADMIN_SECRET=S...           # zorunlu: kontratı kuran anahtar
+NEBIUS_API_KEY=...                 # isteğe bağlı: Gemini hata verirse yedek
+NEBIUS_MODEL=...                   # görsel destekleyen model adı
+PINATA_API_KEY=senin_api_key       # isteğe bağlı: onaylanan fotoğraf IPFS'e yüklenir
+PINATA_API_SECRET=senin_api_secret
 ```
 
-Bu adımı atlarsan uygulama çalışır, sadece fotoğraf yükleme devre dışı kalır.
+Bu anahtarlar yalnızca sunucuda kullanılır; başlarına `NEXT_PUBLIC_` ekleme, yoksa tarayıcıya sızar.
 
-### `ActionLog.tsx` — Aktivite Geçmişi
-
-Yapılan aktivitelerin zaman damgalı listesidir. Her kayıt şunları gösterir:
-
-- Aktivite ikonu ve adı
-- Kaç YP kazanıldığı
-- Ne kadar önce yapıldığı ("3 sn önce", "2 dk önce" gibi)
-- İşlem ID'si (Aşama 2'de gerçek Stellar transaction hash'i olacak)
-
-### `AppContext.tsx` — Global State
-
-Tüm uygulamanın ortak hafızasıdır. React'ın Context API'si ve `useReducer` hook'u ile yönetilir. Şunları tutar:
-
-- `walletStatus`: Cüzdan durumu (DISCONNECTED / CONNECTING / CONNECTED / ERROR)
-- `walletAddress`: Bağlı cüzdanın Stellar adresi
-- `activities`: Yapılan aktivitelerin listesi
-- `userStats`: Hesaplanan istatistikler (toplam puan, aktivite sayıları)
-
-### `stellar.ts` — Blockchain Katmanı
-
-Stellar ağı ile iletişim için hazırlanan dosyadır. Şu an içinde:
-
-- Stellar ağ yapılandırmaları (Testnet ve Mainnet adresleri)
-- Freighter bağlantı fonksiyonu (placeholder — henüz gerçek kod yok)
-- Cüzdan adresini kısaltma yardımcı fonksiyonu
-
----
+> Fotoğraflar kontrol için Google'a gönderilir. Pinata açıksa onaylanan fotoğraf herkese açık IPFS'e yüklenir ve geri alınamaz.
 
 ## 🗺️ Geliştirme Yol Haritası
 
 Bu proje 4 aşamalı olarak planlanmıştır:
 
 ```
-✅ Aşama 1 — Frontend (Şu an burada)
-   Tüm UI bileşenleri, tasarım sistemi, state yönetimi.
-   Blockchain bağlantısı yok, veriler tarayıcıda tutulur.
+✅ Aşama 1 — Frontend
+   Arayüz, mobil uyumlu tasarım, state yönetimi.
 
-⏳ Aşama 2 — Cüzdan Entegrasyonu
-   Freighter cüzdan eklentisiyle gerçek bağlantı.
-   Kullanıcının kendi Stellar adresiyle giriş yapması.
-   stellar.ts içindeki TODO'ların tamamlanması.
+✅ Aşama 2 — Cüzdan ve fotoğraf doğrulama
+   Freighter ile gerçek bağlantı.
+   Fotoğrafın yapay zekâ ile kontrolü.
 
 ⏳ Aşama 3 — Akıllı Kontrat
    Rust ile Soroban akıllı kontratının yazılması.

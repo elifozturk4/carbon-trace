@@ -17,7 +17,7 @@ export const STELLAR_NETWORK = {
 } as const;
 
 export const ACTIVE_NETWORK = STELLAR_NETWORK.TESTNET;
-export const CONTRACT_ADDRESS = "PLACEHOLDER_CONTRACT_ADDRESS";
+export const CONTRACT_ADDRESS = "CDPULVTQ5QB3IWNZNIQITSD4V2ZJN6WQBE4NKFUKFN5NX6PKH6SYEKPC";
 
 // ----------------------------------------------------------------
 // Freighter yüklü mü?
@@ -83,14 +83,31 @@ export async function checkFreighterConnection(): Promise<string | null> {
 }
 
 // ----------------------------------------------------------------
-// Mock Soroban tx — Aşama 3'te gerçek tx olacak
+// Sunucunun hazırladığı işlemi cüzdanda imzala ve zincire gönder
 // ----------------------------------------------------------------
 export async function submitActivityToChain(
-  _activityType: string,
-  _walletAddress: string
+  xdr: string,
+  walletAddress: string
 ): Promise<{ txHash: string }> {
-  await new Promise((r) => setTimeout(r, 1200));
-  return { txHash: "mock_" + Math.random().toString(36).slice(2, 18).toUpperCase() };
+  const { signTransaction } = await import("@stellar/freighter-api");
+  const { rpc, TransactionBuilder } = await import("@stellar/stellar-sdk");
+  const { networkPassphrase, sorobanRpcUrl } = ACTIVE_NETWORK;
+
+  const signed = await signTransaction(xdr, { networkPassphrase, address: walletAddress });
+  if (signed.error || !signed.signedTxXdr) {
+    throw new Error("Cüzdanda onaylanmadı. Ağın Test Net olduğundan emin ol.");
+  }
+
+  const server = new rpc.Server(sorobanRpcUrl);
+  const sent = await server.sendTransaction(TransactionBuilder.fromXDR(signed.signedTxXdr, networkPassphrase));
+  if (sent.status !== "PENDING") {
+    throw new Error("Ağ işlemi kabul etmedi, tekrar dene.");
+  }
+  const result = await server.pollTransaction(sent.hash, { attempts: 30 });
+  if (result.status !== "SUCCESS") {
+    throw new Error(`İşlem onaylanmadı. İşlem numarası: ${sent.hash}`);
+  }
+  return { txHash: sent.hash };
 }
 
 // ----------------------------------------------------------------

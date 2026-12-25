@@ -2,7 +2,7 @@
 
 import { useState, useRef, useEffect } from "react";
 import { useApp, ACTIVITY_POINTS, ACTIVITY_COLORS } from "@/lib/AppContext";
-import { submitActivityToChain } from "@/lib/stellar";
+import { submitActivityToChain, getTxExplorerUrl } from "@/lib/stellar";
 import { getIPFSUrl, validateImageFile } from "@/lib/ipfs";
 import { ActivityType } from "@/types";
 
@@ -98,7 +98,7 @@ type ModalState =
   | { step: "idle" }
   | { step: "confirm"; def: ActivityDef }
   | { step: "loading"; def: ActivityDef; checkingPhoto: boolean }
-  | { step: "rejected"; def: ActivityDef; checked: boolean; reason: string }
+  | { step: "rejected"; def: ActivityDef; checked: boolean; reason: string; title?: string }
   | { step: "success"; def: ActivityDef; txHash: string; ipfsHash?: string };
 
 // ---- FOTOĞRAF ALANI ----
@@ -198,7 +198,7 @@ function ConfirmModal({ modal, onConfirm, onRetry, onClose }: {
             <h2 id="dialog-title" className="panel-title">{def.question}</h2>
             <p className="small">{def.photoHint} Onaylanırsa +{def.points} YP.</p>
             <PhotoUploader onFileSelect={handleFileSelect} preview={preview} />
-            <p className="small">Fotoğraf, kontrol için Google Gemini yapay zekâ servisine gönderilir. Yüz, plaka veya kimlik görünmesin.</p>
+            <p className="small">Fotoğraf, kontrol için Google Gemini yapay zekâ servisine (yoğunsa Nebius'a) gönderilir. Yüz, plaka veya kimlik görünmesin.</p>
             <div className="dialog-actions">
               <button type="button" className="btn-outline" onClick={onClose}>Vazgeç</button>
               <button type="button" className="btn-lime" disabled={!selectedFile} onClick={() => selectedFile && onConfirm(selectedFile)}>
@@ -211,16 +211,16 @@ function ConfirmModal({ modal, onConfirm, onRetry, onClose }: {
         {modal.step === "loading" && (
           <div aria-live="polite">
             <h2 id="dialog-title" className="panel-title">
-              {modal.checkingPhoto ? "Fotoğraf kontrol ediliyor..." : "Kaydediliyor..."}
+              {modal.checkingPhoto ? "Fotoğraf kontrol ediliyor..." : "Cüzdanda onayla"}
             </h2>
-            <p className="small">Bu birkaç saniye sürebilir.</p>
+            <p className="small">{modal.checkingPhoto ? "Bu birkaç saniye sürebilir." : "Freighter penceresinde işlemi onayla; Stellar Testnet'e yazılacak."}</p>
           </div>
         )}
 
         {modal.step === "rejected" && (
           <>
             <h2 id="dialog-title" className="panel-title">
-              {modal.checked ? "Fotoğraf kabul edilmedi" : "Fotoğraf kontrol edilemedi"}
+              {modal.title ?? (modal.checked ? "Fotoğraf kabul edilmedi" : "Fotoğraf kontrol edilemedi")}
             </h2>
             <p role="alert" className="error">{modal.reason}</p>
             <p className="small">Puan verilmedi. {def.photoHint}</p>
@@ -234,7 +234,10 @@ function ConfirmModal({ modal, onConfirm, onRetry, onClose }: {
         {modal.step === "success" && (
           <>
             <h2 id="dialog-title" className="panel-title">+{def.points} Yeşil Puan eklendi</h2>
-            <p className="small">{def.label} kaydedildi. Bu bir test kaydı; henüz Stellar zincirine yazılmıyor.</p>
+            <p className="small">
+              {def.label} Stellar Testnet&apos;e yazıldı.{" "}
+              <a href={getTxExplorerUrl(modal.txHash)} target="_blank" rel="noopener noreferrer" className="mono">İşlemi gör ↗</a>
+            </p>
             {modal.ipfsHash && (
               <p className="small">
                 Fotoğraf IPFS&apos;te:{" "}
@@ -295,6 +298,7 @@ export default function ActivityButtons() {
     if (modal.step !== "confirm") return;
     const def = modal.def;
     let ipfsHash: string | undefined;
+    let xdr: string;
 
     // ---- ADIM 1: Fotoğrafı sunucuda kontrol ettir (uygunsa IPFS'e yüklenir) ----
     setModal({ step: "loading", def, checkingPhoto: true });
@@ -302,6 +306,7 @@ export default function ActivityButtons() {
       const form = new FormData();
       form.append("photo", photoFile);
       form.append("activity", def.type);
+      form.append("address", state.walletAddress!);
       const res = await fetch("/api/verify-photo", { method: "POST", body: form });
       const data = await res.json();
       if (!res.ok || !data.accepted) {
@@ -309,6 +314,7 @@ export default function ActivityButtons() {
         return;
       }
       ipfsHash = data.ipfsHash;
+      xdr = data.xdr;
     } catch {
       setModal({ step: "rejected", def, checked: false, reason: "Sunucuya ulaşılamadı, tekrar dene." });
       return;
@@ -317,7 +323,7 @@ export default function ActivityButtons() {
     // ---- ADIM 2: Blockchain'e kaydet ----
     setModal({ step: "loading", def, checkingPhoto: false });
     try {
-      const { txHash } = await submitActivityToChain(def.type, state.walletAddress!);
+      const { txHash } = await submitActivityToChain(xdr, state.walletAddress!);
 
       dispatch({
         type: "ADD_ACTIVITY",
@@ -332,8 +338,8 @@ export default function ActivityButtons() {
       });
 
       setModal({ step: "success", def, txHash, ipfsHash });
-    } catch {
-      setModal({ step: "idle" });
+    } catch (err) {
+      setModal({ step: "rejected", def, checked: false, title: "İşlem tamamlanmadı", reason: err instanceof Error ? err.message : "Bilinmeyen hata." });
     }
   };
 
