@@ -15,10 +15,19 @@ Uygulama şu şekilde çalışır:
 3. Kanıt fotoğrafı ekler (zorunlu)
 4. Yapay zekâ (Google Gemini) fotoğrafın aktiviteye uyup uymadığını kontrol eder
 5. Uygunsa kullanıcı **Yeşil Puan** kazanır; uygun değilse nedeni gösterilir ve puan verilmez
-
 6. Kullanıcı işlemi cüzdanında onaylar; kayıt Stellar Testnet'teki kontrata yazılır
 
 > **Şu anki durum:** Kayıtlar Testnet'e yazılıyor. Ekrandaki puan özeti hâlâ tarayıcıda tutulan kayıtlardan hesaplanıyor, sıralama tablosu örnek veridir.
+
+---
+
+## 🔐 Güven Modeli ve Sınırlar
+
+- **Puanı kim onaylıyor?** Sunucu. Fotoğrafı yapay zekâya sorar, uygunsa kayıt işlemini kendi anahtarıyla imzalar. Kontrat, puanı ancak sunucu **ve** cüzdan sahibi birlikte onaylarsa yazar. Yani onay adımı merkezidir.
+- **Zincir neyi kanıtlar?** Sunucunun onayladığını ve sonradan değiştirilmediğini. Fotoğrafın gerçek olduğunu kanıtlamaz.
+- **Zincire ne yazılır?** Cüzdan başına puan ve kayıt sayısı, fotoğrafın SHA-256 özeti. Fotoğrafın kendisi yazılmaz. Birebir aynı dosya ikinci kez puan vermez; kırpılmış veya yeniden çekilmiş fotoğraf yakalanmaz.
+- **Veri nereye gider?** Fotoğraf Google Gemini'ye, o hata verirse (ayarlıysa) Nebius'a gönderilir.
+- **Eksikler:** istek sınırı yok; yayına açmadan önce eklenmeli. Testnet ara sıra sıfırlanır.
 
 ---
 
@@ -34,11 +43,11 @@ Bitcoin ve Ethereum gibi bir blok zinciridir ama özellikle **hızlı ve ucuz i�
 
 ### Soroban Nedir?
 
-Stellar'ın **akıllı kontrat** platformudur. Akıllı kontrat, blok zinciri üzerinde çalışan bir programdır — aracıya gerek kalmadan "eğer A olursa B'yi yap" mantığıyla otomatik çalışır. Carbon Trace'de Soroban kontratı şunu yapacak: "Kullanıcı aktivite bildirirse, hesabına Yeşil Puan ekle."
+Stellar'ın **akıllı kontrat** platformudur. Akıllı kontrat, blok zinciri üzerinde çalışan bir programdır — "eğer A olursa B'yi yap" mantığıyla çalışır. Carbon Trace'in kontratı onaylanan aktivite için cüzdana Yeşil Puan ekler.
 
 ### dApp Nedir?
 
-"Decentralized Application" — merkeziyetsiz uygulama. Normal uygulamalardan farkı, verilerinin bir şirketin sunucusunda değil blok zincirinde saklanmasıdır. Carbon Trace kapansa bile zincirdeki kayıtlar sonsuza kadar erişilebilir kalır.
+"Decentralized Application" — merkeziyetsiz uygulama. Normal uygulamalardan farkı, kayıtların yalnızca bir şirketin sunucusunda değil blok zincirinde de tutulmasıdır.
 
 ### Freighter Nedir?
 
@@ -78,7 +87,8 @@ carbon-trace/
 │   ├── photoCheck.test.mjs        ← Kural testi
 │   ├── chain.ts                   ← Zincir işlemini hazırlayan sunucu kodu
 │   ├── ipfs.ts                    ← İsteğe bağlı Pinata (IPFS) yüklemesi
-│   └── stellar.ts                 ← Freighter bağlantısı
+│   └── stellar.ts                 ← Freighter bağlantısı ve işlem gönderimi
+├── contracts/src/                 ← Soroban puan kontratı (Rust) ve testleri
 └── types/index.ts                 ← TypeScript tipleri
 ```
 
@@ -92,9 +102,11 @@ carbon-trace/
 | **TypeScript** | JavaScript'in tip güvenli versiyonu. Hataları geliştirme aşamasında yakalar. Strict mode açık. |
 | **Tailwind CSS** | Utility-first CSS framework. Sınıf isimleriyle hızlı stil yazılmasını sağlar. |
 | **React Context API** | Global state yönetimi. Cüzdan durumu ve aktivite listesi tüm bileşenler tarafından paylaşılır. `useReducer` ile yönetilir. |
-| **@stellar/stellar-sdk** | Stellar blok zinciriyle iletişim için resmi JavaScript kütüphanesi. Kurulu ama henüz aktif kullanılmıyor. |
+| **@stellar/stellar-sdk** | Stellar blok zinciriyle iletişim için resmi JavaScript kütüphanesi. İşlemi hazırlar ve Testnet'e gönderir. |
 | **DM Sans + DM Mono** | Google Fonts. DM Sans başlık ve metin, DM Mono cüzdan adresi ve işlem numarası için. |
 | **Google Gemini API** | Kanıt fotoğrafını sunucu tarafında kontrol eder. |
+| **Nebius Token Factory** | İsteğe bağlı yedek görsel model. |
+| **Rust + Soroban SDK** | Puan kontratı. |
 
 ---
 
@@ -102,8 +114,10 @@ carbon-trace/
 
 ### Gereksinimler
 
-- Node.js 18 veya üzeri
-- npm veya yarn
+- Node.js 22.18 veya üzeri
+- npm
+- Freighter (yeni adıyla Varial) tarayıcı eklentisi, ağ: Testnet, hesapta test XLM
+- Kontrat için: Rust ve Stellar CLI
 
 ### Adımlar
 
@@ -119,9 +133,23 @@ npm run dev
 # 4. Freighter yüklü tarayıcıda aç (ağ: Testnet)
 # http://localhost:3000
 
-# Kural testi
+# Testler
 node lib/photoCheck.test.mjs
+cd contracts && cargo test
 ```
+
+### Kendi kontratını kurma (zorunlu)
+
+Depodaki kontrat kimliği, yalnızca onu kuranın gizli anahtarıyla çalışır. Kendi kopyanı kur:
+
+```bash
+stellar keys generate carbon-trace-admin --network testnet --fund
+cd contracts
+stellar contract build
+stellar contract deploy --wasm <build çıktısındaki .wasm yolu> --source carbon-trace-admin --network testnet -- --admin carbon-trace-admin
+```
+
+Çıkan kimliği `lib/stellar.ts` içindeki `CONTRACT_ADDRESS` değerine yaz. `stellar keys show carbon-trace-admin` çıktısını `.env.local` dosyasında `STELLAR_ADMIN_SECRET` olarak kaydet; kimseyle paylaşma.
 
 ### Anahtarlar
 
@@ -136,7 +164,7 @@ PINATA_API_SECRET=senin_api_secret
 
 Bu anahtarlar yalnızca sunucuda kullanılır; başlarına `NEXT_PUBLIC_` ekleme, yoksa tarayıcıya sızar.
 
-> Fotoğraflar kontrol için Google'a gönderilir. Pinata açıksa onaylanan fotoğraf herkese açık IPFS'e yüklenir ve geri alınamaz.
+> Fotoğraflar kontrol için Google'a (yedek devredeyse Nebius'a) gönderilir. Pinata açıksa onaylanan fotoğraf herkese açık IPFS'e yüklenir ve geri alınamaz.
 
 ## 🗺️ Geliştirme Yol Haritası
 
@@ -150,11 +178,11 @@ Bu proje 4 aşamalı olarak planlanmıştır:
    Freighter ile gerçek bağlantı.
    Fotoğrafın yapay zekâ ile kontrolü.
 
-⏳ Aşama 3 — Akıllı Kontrat
-   Rust ile Soroban akıllı kontratının yazılması.
-   Stellar Testnet'e deploy edilmesi.
-   Her aktivite kaydının gerçek bir blockchain işlemi olması.
-   txHash alanının doldurulması ve Stellar Explorer'a linklenmesi.
+✅ Aşama 3 — Akıllı Kontrat
+   Soroban kontratı Testnet'te, her onaylanan aktivite gerçek bir işlem.
+
+⏳ Sıradaki
+   Puan özetini ve sıralamayı zincirden okumak, istek sınırı.
 
 ⏳ Aşama 4 — Mainnet & Ürün
    Testnet'ten Mainnet'e geçiş.
